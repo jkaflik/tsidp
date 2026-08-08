@@ -56,8 +56,8 @@ type IDPServer struct {
 
 	mu            sync.Mutex               // guards the fields below
 	code          map[string]*AuthRequest  // keyed by random hex
-	accessToken   map[string]*AuthRequest  // keyed by random hex
-	refreshToken  map[string]*AuthRequest  // keyed by random hex
+	accessToken   map[string]*AuthRequest  // keyed by SHA-256 hash
+	refreshToken  map[string]*AuthRequest  // keyed by SHA-256 hash
 	funnelClients map[string]*FunnelClient // keyed by client ID
 
 	// for bypassing application capability checks for testing
@@ -197,8 +197,8 @@ func (s *IDPServer) SetLoopbackURL(url string) {
 	s.loopbackURL = url
 }
 
-// CleanupExpiredTokens removes expired tokens from memory
-func (s *IDPServer) CleanupExpiredTokens() {
+// CleanupExpiredTokens removes expired tokens from memory and persistent storage.
+func (s *IDPServer) CleanupExpiredTokens() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -211,19 +211,19 @@ func (s *IDPServer) CleanupExpiredTokens() {
 		}
 	}
 
-	// Clean up access tokens
-	for token, ar := range s.accessToken {
-		if now.After(ar.ValidTill) {
-			delete(s.accessToken, token)
-		}
+	accessTokens := cloneTokenMap(s.accessToken)
+	refreshTokens := cloneTokenMap(s.refreshToken)
+	changed := removeExpiredTokens(accessTokens, now)
+	changed = removeExpiredTokens(refreshTokens, now) || changed
+	if !changed {
+		return nil
 	}
-
-	// Clean up refresh tokens (if they have an expiry)
-	for token, ar := range s.refreshToken {
-		if !ar.ValidTill.IsZero() && now.After(ar.ValidTill) {
-			delete(s.refreshToken, token)
-		}
+	if err := s.persistTokenMapsLocked(accessTokens, refreshTokens); err != nil {
+		return err
 	}
+	s.accessToken = accessTokens
+	s.refreshToken = refreshTokens
+	return nil
 }
 
 // ServeHTTP implements http.Handler

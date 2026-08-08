@@ -244,12 +244,11 @@ func (s *IDPServer) serveDeleteClient(w http.ResponseWriter, r *http.Request, cl
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, ok := s.funnelClients[clientID]; !ok {
+	c, ok := s.funnelClients[clientID]
+	if !ok {
 		writeHTTPError(w, r, http.StatusNotFound, ecNotFound, "client not found", nil)
 		return
 	}
-
-	delete(s.funnelClients, clientID)
 
 	// Clean up any tokens associated with this client
 	for code, ar := range s.code {
@@ -257,18 +256,14 @@ func (s *IDPServer) serveDeleteClient(w http.ResponseWriter, r *http.Request, cl
 			delete(s.code, code)
 		}
 	}
-	for token, ar := range s.accessToken {
-		if ar.ClientID == clientID {
-			delete(s.accessToken, token)
-		}
-	}
-	for token, ar := range s.refreshToken {
-		if ar.ClientID == clientID {
-			delete(s.refreshToken, token)
-		}
+	if err := s.removeClientTokensLocked(clientID); err != nil {
+		writeHTTPError(w, r, http.StatusInternalServerError, ecServerError, "failed to remove client tokens", err)
+		return
 	}
 
+	delete(s.funnelClients, clientID)
 	if err := s.storeFunnelClientsLocked(); err != nil {
+		s.funnelClients[clientID] = c
 		writeHTTPError(w, r, http.StatusInternalServerError, ecServerError, "failed to store clients", err)
 		return
 	}

@@ -207,6 +207,10 @@ func main() {
 		slog.Error("could not load funnel clients", slog.Any("error", err))
 		os.Exit(1)
 	}
+	if err := srv.LoadTokenStore(); err != nil {
+		slog.Error("could not load token store", slog.Any("error", err))
+		os.Exit(1)
+	}
 
 	slog.Info("tsidp server started", slog.String("server_url", srv.ServerURL()))
 
@@ -233,8 +237,11 @@ func main() {
 		for {
 			select {
 			case <-ticker.C:
-				srv.CleanupExpiredTokens()
-				slog.Debug("Cleaned up expired tokens")
+				if err := srv.CleanupExpiredTokens(); err != nil {
+					slog.Error("could not clean up expired tokens", slog.Any("error", err))
+				} else {
+					slog.Debug("Cleaned up expired tokens")
+				}
 			case <-cleanupCtx.Done():
 				return
 			}
