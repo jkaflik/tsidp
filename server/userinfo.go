@@ -6,6 +6,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -59,9 +60,7 @@ func (s *IDPServer) serveUserInfo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.mu.Lock()
-	ar, ok := s.accessToken[tk]
-	s.mu.Unlock()
+	ar, ok := s.getAccessToken(tk)
 	if !ok {
 		writeBearerError(w, http.StatusUnauthorized, "invalid_token", "invalid token")
 		return
@@ -69,9 +68,9 @@ func (s *IDPServer) serveUserInfo(w http.ResponseWriter, r *http.Request) {
 
 	if ar.ValidTill.Before(time.Now()) {
 		writeBearerError(w, http.StatusUnauthorized, "invalid_token", "token expired")
-		s.mu.Lock()
-		delete(s.accessToken, tk)
-		s.mu.Unlock()
+		if err := s.deleteAccessToken(tk); err != nil {
+			slog.Error("could not delete expired access token", slog.Any("error", err))
+		}
 		return
 	}
 

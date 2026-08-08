@@ -160,7 +160,7 @@ func TestScopeHandling(t *testing.T) {
 					t.Fatalf("failed to unmarshal token response: %v", err)
 				}
 
-				if tokenAR, ok := s.accessToken[tokenResp.AccessToken]; ok {
+				if tokenAR, ok := s.getAccessToken(tokenResp.AccessToken); ok {
 					if len(tokenAR.Scopes) != len(tt.expectedScopes) {
 						t.Errorf("access token has %d scopes, expected %d", len(tokenAR.Scopes), len(tt.expectedScopes))
 					}
@@ -911,9 +911,7 @@ func TestOfflineAccessScope(t *testing.T) {
 			if err := json.Unmarshal(refreshRR.Body.Bytes(), &refreshResp); err != nil {
 				t.Fatalf("refresh: failed to unmarshal response: %v", err)
 			}
-			srv.mu.Lock()
-			refreshedAR, ok := srv.accessToken[refreshResp.AccessToken]
-			srv.mu.Unlock()
+			refreshedAR, ok := srv.getAccessToken(refreshResp.AccessToken)
 			if !ok {
 				t.Fatal("refresh: new access token not found in server state")
 			}

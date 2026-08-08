@@ -137,37 +137,37 @@ func TestCleanupExpiredTokens(t *testing.T) {
 	}
 
 	// Add expired access token
-	srv.accessToken["expired-token"] = &AuthRequest{
+	srv.accessToken[tokenKey("expired-token")] = &AuthRequest{
 		ClientID:  "test-client",
 		ValidTill: now.Add(-1 * time.Hour),
 	}
 
 	// Add valid access token
-	srv.accessToken["valid-token"] = &AuthRequest{
+	srv.accessToken[tokenKey("valid-token")] = &AuthRequest{
 		ClientID:  "test-client",
 		ValidTill: now.Add(1 * time.Hour),
 	}
 
 	// Add expired refresh token
-	srv.refreshToken["expired-refresh"] = &AuthRequest{
+	srv.refreshToken[tokenKey("expired-refresh")] = &AuthRequest{
 		ClientID:  "test-client",
 		ValidTill: now.Add(-1 * time.Hour),
 	}
 
 	// Add another expired refresh token for more coverage
-	srv.refreshToken["expired-refresh-2"] = &AuthRequest{
+	srv.refreshToken[tokenKey("expired-refresh-2")] = &AuthRequest{
 		ClientID:  "test-client",
 		ValidTill: now.Add(-24 * time.Hour),
 	}
 
 	// Add valid refresh token (no expiry)
-	srv.refreshToken["valid-refresh"] = &AuthRequest{
+	srv.refreshToken[tokenKey("valid-refresh")] = &AuthRequest{
 		ClientID: "test-client",
 		// No ValidTill set means no expiry
 	}
 
 	// Add valid refresh token with explicit expiry
-	srv.refreshToken["valid-refresh-2"] = &AuthRequest{
+	srv.refreshToken[tokenKey("valid-refresh-2")] = &AuthRequest{
 		ClientID:  "test-client",
 		ValidTill: now.Add(24 * time.Hour),
 	}
@@ -187,27 +187,27 @@ func TestCleanupExpiredTokens(t *testing.T) {
 		t.Error("Valid authorization code was incorrectly removed")
 	}
 
-	if _, exists := srv.accessToken["expired-token"]; exists {
+	if _, exists := srv.accessToken[tokenKey("expired-token")]; exists {
 		t.Error("Expired access token was not removed")
 	}
 
-	if _, exists := srv.accessToken["valid-token"]; !exists {
+	if _, exists := srv.accessToken[tokenKey("valid-token")]; !exists {
 		t.Error("Valid access token was incorrectly removed")
 	}
 
-	if _, exists := srv.refreshToken["expired-refresh"]; exists {
+	if _, exists := srv.refreshToken[tokenKey("expired-refresh")]; exists {
 		t.Error("Expired refresh token was not removed")
 	}
 
-	if _, exists := srv.refreshToken["expired-refresh-2"]; exists {
+	if _, exists := srv.refreshToken[tokenKey("expired-refresh-2")]; exists {
 		t.Error("Second expired refresh token was not removed")
 	}
 
-	if _, exists := srv.refreshToken["valid-refresh"]; !exists {
+	if _, exists := srv.refreshToken[tokenKey("valid-refresh")]; !exists {
 		t.Error("Valid refresh token was incorrectly removed")
 	}
 
-	if _, exists := srv.refreshToken["valid-refresh-2"]; !exists {
+	if _, exists := srv.refreshToken[tokenKey("valid-refresh-2")]; !exists {
 		t.Error("Second valid refresh token was incorrectly removed")
 	}
 

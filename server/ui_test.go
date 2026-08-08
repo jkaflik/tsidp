@@ -185,8 +185,8 @@ func TestEditClientDeleteRevokesTokens(t *testing.T) {
 			ValidTill:  time.Now().Add(time.Hour),
 		}
 		srv.code[id+"-code"] = ar
-		srv.accessToken[id+"-at"] = ar
-		srv.refreshToken[id+"-rt"] = ar
+		srv.accessToken[tokenKey(id+"-at")] = ar
+		srv.refreshToken[tokenKey(id+"-rt")] = ar
 	}
 
 	form := url.Values{"action": {"delete"}}
@@ -204,18 +204,32 @@ func TestEditClientDeleteRevokesTokens(t *testing.T) {
 	stores := []struct {
 		suffix string
 		m      map[string]*AuthRequest
+		key    func(string) string
 	}{
-		{"-code", srv.code},
-		{"-at", srv.accessToken},
-		{"-rt", srv.refreshToken},
+		{"-code", srv.code, func(code string) string { return code }},
+		{"-at", srv.accessToken, tokenKey},
+		{"-rt", srv.refreshToken, tokenKey},
 	}
 	for _, st := range stores {
-		if _, ok := st.m["test-client"+st.suffix]; ok {
+		if _, ok := st.m[st.key("test-client"+st.suffix)]; ok {
 			t.Errorf("test-client%s still present after delete", st.suffix)
 		}
-		if _, ok := st.m["other-client"+st.suffix]; !ok {
+		if _, ok := st.m[st.key("other-client"+st.suffix)]; !ok {
 			t.Errorf("other-client%s was removed", st.suffix)
 		}
+	}
+
+	// The deleted client's tokens do not come back after a restart.
+	restarted := New(nil, srv.stateDir, false, false, false)
+	restarted.funnelClients = srv.funnelClients
+	if err := restarted.LoadTokenStore(); err != nil {
+		t.Fatalf("load token store: %v", err)
+	}
+	if _, ok := restarted.getRefreshToken("test-client-rt"); ok {
+		t.Error("deleted client's refresh token was restored after restart")
+	}
+	if _, ok := restarted.getRefreshToken("other-client-rt"); !ok {
+		t.Error("other client's refresh token was not restored after restart")
 	}
 
 	// The deleted client's refresh token no longer works.

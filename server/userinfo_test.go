@@ -155,7 +155,7 @@ func TestExtraUserInfo(t *testing.T) {
 			// Insert a valid token into the idpServer
 			s := &IDPServer{
 				accessToken: map[string]*AuthRequest{
-					token: {
+					tokenKey(token): {
 						ValidTill:  tt.tokenValidTill,
 						RemoteUser: remoteUser,
 					},
@@ -228,7 +228,7 @@ func TestUserInfoRealishEmail(t *testing.T) {
 			// Insert a valid token into the idpServer
 			s := &IDPServer{
 				accessToken: map[string]*AuthRequest{
-					token: {
+					tokenKey(token): {
 						ValidTill:  time.Now().Add(1 * time.Minute),
 						RemoteUser: remoteUser,
 					},

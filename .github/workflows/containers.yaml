@@ -46,12 +46,13 @@ jobs:
       - name: Determine docker image tags
         id: image_tags
         env:
+          IMAGE: ghcr.io/${{ github.repository }}
           TAG: ${{ github.event.inputs.tag }}
           REF: ${{ github.ref }}
         run: |
           # For PRs to this file tag the container "pull_request_test"
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            echo "tags=ghcr.io/tailscale/tsidp:pull_request_test" >> $GITHUB_OUTPUT
+            echo "tags=${IMAGE}:pull_request_test" >> $GITHUB_OUTPUT
             echo "version=dev" >> $GITHUB_OUTPUT
             exit 0
           fi
@@ -59,13 +60,13 @@ jobs:
           # For tag push: use the tag name and also push "latest"
           if [ "${{ github.event_name }}" = "push" ]; then
             TAG="${REF#refs/tags/}"
-            echo "tags=ghcr.io/tailscale/tsidp:${TAG},ghcr.io/tailscale/tsidp:latest" >> $GITHUB_OUTPUT
+            echo "tags=${IMAGE}:${TAG},${IMAGE}:latest" >> $GITHUB_OUTPUT
             echo "version=${TAG#v}" >> $GITHUB_OUTPUT
             exit 0
           fi
 
           # For workflow_dispatch: use the provided tag
-          echo "tags=ghcr.io/tailscale/tsidp:${TAG}" >> $GITHUB_OUTPUT
+          echo "tags=${IMAGE}:${TAG}" >> $GITHUB_OUTPUT
           echo "version=${TAG#v}" >> $GITHUB_OUTPUT
 
       - name: Set up Docker Buildx

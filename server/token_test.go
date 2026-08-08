@@ -229,7 +229,7 @@ func TestIntrospectTokenExpiration(t *testing.T) {
 
 	// Create an expired token
 	expiredToken := "expired-token"
-	s.accessToken[expiredToken] = &AuthRequest{
+	s.accessToken[tokenKey(expiredToken)] = &AuthRequest{
 		ValidTill: time.Now().Add(-10 * time.Minute), // expired
 		FunnelRP: &FunnelClient{
 			ID:     "test-client",
@@ -270,7 +270,7 @@ func TestIntrospectTokenExpiration(t *testing.T) {
 	}
 
 	// Verify token was deleted
-	if _, exists := s.accessToken[expiredToken]; exists {
+	if _, exists := s.accessToken[tokenKey(expiredToken)]; exists {
 		t.Error("expected expired token to be deleted")
 	}
 }
@@ -285,7 +285,7 @@ func TestIntrospectWithResources(t *testing.T) {
 
 	// Create a token with resources
 	activeToken := "active-token-with-resources"
-	s.accessToken[activeToken] = &AuthRequest{
+	s.accessToken[tokenKey(activeToken)] = &AuthRequest{
 		ValidTill: time.Now().Add(10 * time.Minute), // not expired
 		FunnelRP: &FunnelClient{
 			ID:     "test-client",
@@ -358,7 +358,7 @@ func TestIntrospectionRFC7662Compliance(t *testing.T) {
 	// Create a token with all fields populated
 	activeToken := "test-token-rfc-compliance"
 	now := time.Now()
-	s.accessToken[activeToken] = &AuthRequest{
+	s.accessToken[tokenKey(activeToken)] = &AuthRequest{
 		ValidTill:      now.Add(10 * time.Minute),
 		IssuedAt:       now,
 		NotValidBefore: now.Add(-NotValidBeforeClockSkew),
@@ -586,7 +586,7 @@ func TestRefreshTokenFlow(t *testing.T) {
 
 			// Set up test data
 			if tt.refreshToken == "valid-refresh-token" {
-				s.refreshToken[tt.refreshToken] = &AuthRequest{
+				s.refreshToken[tokenKey(tt.refreshToken)] = &AuthRequest{
 					FunnelRP: &FunnelClient{
 						ID:     "test-client",
 						Secret: "test-secret",
@@ -610,7 +610,7 @@ func TestRefreshTokenFlow(t *testing.T) {
 					},
 				}
 				// The refresh grant looks the user up again.
-				s.lc = newTestWhoIsClient(t, s.refreshToken[tt.refreshToken].RemoteUser, false)
+				s.lc = newTestWhoIsClient(t, s.refreshToken[tokenKey(tt.refreshToken)].RemoteUser, false)
 
 				// Always set up the correct client for this refresh token
 				s.funnelClients["test-client"] = &FunnelClient{
@@ -620,7 +620,7 @@ func TestRefreshTokenFlow(t *testing.T) {
 
 				// Don't set up the wrong client - it should be rejected as unknown
 			} else if tt.refreshToken == "expired-token" {
-				s.refreshToken[tt.refreshToken] = &AuthRequest{
+				s.refreshToken[tokenKey(tt.refreshToken)] = &AuthRequest{
 					FunnelRP: &FunnelClient{
 						ID:     "test-client",
 						Secret: "test-secret",
@@ -758,7 +758,7 @@ func TestTokenExpiration(t *testing.T) {
 
 			// Create a test token
 			testToken := "test-access-token"
-			s.accessToken[testToken] = &AuthRequest{
+			s.accessToken[tokenKey(testToken)] = &AuthRequest{
 				ValidTill: time.Now().Add(-tt.tokenAge),
 				RemoteUser: &apitype.WhoIsResponse{
 					Node: &tailcfg.Node{
@@ -797,7 +797,7 @@ func TestTokenExpiration(t *testing.T) {
 					t.Errorf("expected error description containing %q in WWW-Authenticate header, got: %s", tt.expectError, authHeader)
 				}
 				// Verify token was deleted
-				if _, exists := s.accessToken[testToken]; exists {
+				if _, exists := s.accessToken[tokenKey(testToken)]; exists {
 					t.Error("expected expired token to be deleted")
 				}
 			}
@@ -967,7 +967,7 @@ func TestRefreshTokenWithResources(t *testing.T) {
 					},
 				},
 			}
-			s.refreshToken[rt] = ar
+			s.refreshToken[tokenKey(rt)] = ar
 			s.funnelClients["test-client"] = ar.FunnelRP
 			s.lc = newTestWhoIsClient(t, ar.RemoteUser, false)
 
@@ -1006,7 +1006,7 @@ func TestRefreshTokenScopePreservation(t *testing.T) {
 	// Create refresh token with specific scopes
 	rt := "test-refresh-token-scopes"
 	originalScopes := []string{"openid", "profile"}
-	s.refreshToken[rt] = &AuthRequest{
+	s.refreshToken[tokenKey(rt)] = &AuthRequest{
 		FunnelRP: &FunnelClient{
 			ID:     "test-client",
 			Secret: "test-secret",
@@ -1027,7 +1027,7 @@ func TestRefreshTokenScopePreservation(t *testing.T) {
 			},
 		},
 	}
-	s.lc = newTestWhoIsClient(t, s.refreshToken[rt].RemoteUser, false)
+	s.lc = newTestWhoIsClient(t, s.refreshToken[tokenKey(rt)].RemoteUser, false)
 	s.funnelClients["test-client"] = &FunnelClient{
 		ID:     "test-client",
 		Secret: "test-secret",
@@ -1058,7 +1058,7 @@ func TestRefreshTokenScopePreservation(t *testing.T) {
 	}
 
 	// Verify the new access token has the same scopes
-	if newAR, ok := s.accessToken[tokenResp.AccessToken]; ok {
+	if newAR, ok := s.getAccessToken(tokenResp.AccessToken); ok {
 		if len(newAR.Scopes) != len(originalScopes) {
 			t.Errorf("new access token has %d scopes, expected %d", len(newAR.Scopes), len(originalScopes))
 		}
@@ -1072,7 +1072,7 @@ func TestRefreshTokenScopePreservation(t *testing.T) {
 	}
 
 	// Verify the new refresh token also has the same scopes
-	if newRT, ok := s.refreshToken[tokenResp.RefreshToken]; ok {
+	if newRT, ok := s.getRefreshToken(tokenResp.RefreshToken); ok {
 		if len(newRT.Scopes) != len(originalScopes) {
 			t.Errorf("new refresh token has %d scopes, expected %d", len(newRT.Scopes), len(originalScopes))
 		}
@@ -1911,9 +1911,7 @@ func TestServeTokenWithClientValidation(t *testing.T) {
 				}
 
 				// Verify access token was stored
-				srv.mu.Lock()
-				_, ok := srv.accessToken[resp.AccessToken]
-				srv.mu.Unlock()
+				_, ok := srv.getAccessToken(resp.AccessToken)
 
 				if !ok {
 					t.Error("expected access token to be stored")

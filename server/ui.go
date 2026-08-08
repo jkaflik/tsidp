@@ -254,15 +254,15 @@ func (s *IDPServer) handleEditClient(w http.ResponseWriter, r *http.Request) {
 
 		if action == "delete" {
 			s.mu.Lock()
-			delete(s.funnelClients, clientID)
-			err := s.storeFunnelClientsLocked()
+			err := s.deleteClientTokensLocked(clientID)
 			if err == nil {
-				s.deleteClientTokensLocked(clientID)
+				delete(s.funnelClients, clientID)
+				err = s.storeFunnelClientsLocked()
 			}
 			s.mu.Unlock()
 
 			if err != nil {
-				slog.Error("client delete: could not write funnel clients db", slog.Any("error", err))
+				slog.Error("client delete: could not write token store or funnel clients db", slog.Any("error", err))
 				s.mu.Lock()
 				s.funnelClients[clientID] = client
 				s.mu.Unlock()

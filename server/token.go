@@ -23,7 +23,6 @@ import (
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
 	"tailscale.com/types/views"
-	"tailscale.com/util/mak"
 	"tailscale.com/util/rands"
 )
 
@@ -241,7 +240,7 @@ func (s *IDPServer) handleAuthorizationCodeGrant(w http.ResponseWriter, r *http.
 	}
 	// If no resources in token request, use the ones from authorization
 
-	s.issueTokens(w, r, ar)
+	s.issueTokens(w, r, ar, "")
 }
 
 // handleRefreshTokenGrant handles the refresh token grant type
@@ -252,18 +251,10 @@ func (s *IDPServer) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	s.mu.Lock()
-	ar, ok := s.refreshToken[rt]
+	ar, ok := s.getRefreshToken(rt)
 	if ok && ar.ValidTill.Before(time.Now()) {
 		ok = false
 	}
-
-	// Delete the refresh token so it can not be reused. It is intentional that
-	// refresh tokens can only be used once to prevent various race conditions.
-	// If the response is an error the user will have to reauthenticate.
-	delete(s.refreshToken, rt)
-
-	s.mu.Unlock()
 
 	if !ok {
 		writeHTTPError(w, r, http.StatusBadRequest, ecInvalidGrant, "invalid refresh token", nil)
@@ -313,7 +304,7 @@ func (s *IDPServer) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Reque
 		ar = &arCopy
 	}
 
-	s.issueTokens(w, r, ar)
+	s.issueTokens(w, r, ar, rt)
 }
 
 // recheckRefreshUser asks tailscaled again who owns the node the user logged
@@ -407,9 +398,7 @@ func (s *IDPServer) serveTokenExchange(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 
 	// Validate subject token
-	s.mu.Lock()
-	ar, ok := s.accessToken[subjectToken]
-	s.mu.Unlock()
+	ar, ok := s.getAccessToken(subjectToken)
 	if !ok {
 		writeHTTPError(w, r, http.StatusUnauthorized, ecInvalidGrant, "invalid subject token", nil)
 		return
@@ -476,9 +465,7 @@ func (s *IDPServer) serveTokenExchange(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// Validate and add actor information
-		s.mu.Lock()
-		actorAR, ok := s.accessToken[actorTokenParam]
-		s.mu.Unlock()
+		actorAR, ok := s.getAccessToken(actorTokenParam)
 		if !ok || actorAR.ValidTill.Before(time.Now()) {
 			writeHTTPError(w, r, http.StatusBadRequest, ecInvalidRequest, "invalid or expired actor_token", nil)
 			return
@@ -531,9 +518,10 @@ func (s *IDPServer) serveTokenExchange(w http.ResponseWriter, r *http.Request) {
 		newAR.RedirectURI = ar.RedirectURI
 	}
 
-	s.mu.Lock()
-	mak.Set(&s.accessToken, newAccessToken, newAR)
-	s.mu.Unlock()
+	if err := s.storeAccessToken(newAccessToken, newAR); err != nil {
+		writeHTTPError(w, r, http.StatusInternalServerError, ecServerError, "failed to store access token", err)
+		return
+	}
 
 	// Return RFC 8693 compliant response
 	w.Header().Set("Content-Type", "application/json")
@@ -557,8 +545,9 @@ func (s *IDPServer) serveTokenExchange(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// issueTokens issues access and refresh tokens
-func (s *IDPServer) issueTokens(w http.ResponseWriter, r *http.Request, ar *AuthRequest) {
+// issueTokens issues access and refresh tokens. If consumedRefreshToken is
+// non-empty, rotation is committed atomically with the new token pair.
+func (s *IDPServer) issueTokens(w http.ResponseWriter, r *http.Request, ar *AuthRequest, consumedRefreshToken string) {
 	signer, err := s.oidcSigner()
 	if err != nil {
 		writeHTTPError(w, r, http.StatusInternalServerError, ecServerError, "internal server error - could not get signer", err)
@@ -664,18 +653,23 @@ func (s *IDPServer) issueTokens(w http.ResponseWriter, r *http.Request, ar *Auth
 	at := rands.HexString(32)
 	rt := rands.HexString(32)
 
-	s.mu.Lock()
-	ar.IssuedAt = iat
-	ar.ValidTill = exp
-	ar.NotValidBefore = nbf
-	ar.JTI = jti // Store the JWT ID for introspection
-	mak.Set(&s.accessToken, at, ar)
+	accessAuth := *ar
+	accessAuth.IssuedAt = iat
+	accessAuth.ValidTill = exp
+	accessAuth.NotValidBefore = nbf
+	accessAuth.JTI = jti // Store the JWT ID for introspection
 
 	// Create a refresh token from the access token with longer validity
-	rtAuth := *ar // copy the authRequest
+	rtAuth := accessAuth
 	rtAuth.ValidTill = iat.Add(RefreshTokenDuration)
-	mak.Set(&s.refreshToken, rt, &rtAuth)
-	s.mu.Unlock()
+	if err := s.storeTokenPair(at, rt, &accessAuth, &rtAuth, consumedRefreshToken); err != nil {
+		if errors.Is(err, errRefreshTokenConsumed) {
+			writeHTTPError(w, r, http.StatusBadRequest, ecInvalidGrant, "invalid refresh token", nil)
+			return
+		}
+		writeHTTPError(w, r, http.StatusInternalServerError, ecServerError, "failed to store tokens", err)
+		return
+	}
 
 	slog.Info("token issued",
 		slog.String("for", who.UserProfile.LoginName),
@@ -849,9 +843,7 @@ func (s *IDPServer) serveIntrospect(w http.ResponseWriter, r *http.Request) {
 	// since we only have one type of token (access tokens)
 
 	// Look up the token
-	s.mu.Lock()
-	ar, tokenExists := s.accessToken[token]
-	s.mu.Unlock()
+	ar, tokenExists := s.getAccessToken(token)
 
 	// Initialize response with active: false (default for invalid/expired tokens)
 	resp := map[string]any{
@@ -863,9 +855,9 @@ func (s *IDPServer) serveIntrospect(w http.ResponseWriter, r *http.Request) {
 		now := time.Now()
 		if ar.ValidTill.Before(now) {
 			// Token expired, clean it up
-			s.mu.Lock()
-			delete(s.accessToken, token)
-			s.mu.Unlock()
+			if err := s.deleteAccessToken(token); err != nil {
+				slog.Error("could not delete expired access token", slog.Any("error", err))
+			}
 			tokenExists = false
 		}
 	}
