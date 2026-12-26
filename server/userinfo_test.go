@@ -294,7 +294,7 @@ func TestUserInfoScopeEnforcement(t *testing.T) {
 			}
 			s := &IDPServer{
 				accessToken: map[string]*AuthRequest{
-					token: {
+					tokenKey(token): {
 						ValidTill: time.Now().Add(1 * time.Minute),
 						Scopes:    tt.scopes,
 						RemoteUser: &apitype.WhoIsResponse{

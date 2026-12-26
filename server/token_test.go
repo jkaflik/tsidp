@@ -1053,8 +1053,8 @@ func TestRefreshTokenWithResources(t *testing.T) {
 			if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
 				t.Fatalf("failed to unmarshal response: %v", err)
 			}
-			newRT := s.refreshToken[resp.RefreshToken]
-			if newRT == nil {
+			newRT, ok := s.getRefreshToken(resp.RefreshToken)
+			if !ok {
 				t.Fatal("new refresh token not found in server state")
 			}
 			if !reflect.DeepEqual(newRT.Resources, tt.wantNewResources) {
